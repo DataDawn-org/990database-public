@@ -34,6 +34,12 @@ Built by a human, [Claude](https://www.anthropic.com/claude) (Anthropic), and DJ
 
 ---
 
+## Bulk downloads
+
+Weekly gzipped SQLite snapshots of every table: https://datadawn.org/downloads
+
+---
+
 ## Source
 
 **IRS e-File Bulk XML**: https://apps.irs.gov/pub/epostcard/990/xml/
