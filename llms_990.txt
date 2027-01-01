@@ -1,6 +1,6 @@
 # 990 Nonprofit Database — DataDawn
 
-> Free, open database of 5.2 million IRS 990 nonprofit filings with grants, officers, and financials. Powered by Datasette at data.datadawn.org.
+> Free, open database of 5.8 million IRS 990 nonprofit filings with grants, officers, and financials. Powered by Datasette at data.datadawn.org.
 
 ## Hello
 
@@ -12,9 +12,17 @@ How we handle visitor data (what our servers record, the one cookie, analytics, 
 
 DataDawn is still being built. We're finding and fixing problems in the data as we go, so some of what you see here will change. Our downloads are dated snapshots: a fix reaches only downloads made after it.
 
+## Endpoints for agents
+
+- MCP server (both databases, one server): https://data.datadawn.org/mcp or https://regs.datadawn.org/mcp (Streamable HTTP, for MCP clients; a plain browser request gets HTTP 406).
+- REST API: OpenAPI spec at https://data.datadawn.org/api/openapi.json (990) and https://regs.datadawn.org/api/openapi.json (OpenRegs).
+- Pre-written questions: https://data.datadawn.org/api/questions.json and https://regs.datadawn.org/api/questions.json
+- Whole tables: the weekly downloads (see "Bulk dumps" below), listed at https://dumps.datadawn.org/manifest.json
+- Every SQL result stops at 1,000 rows; for more, use the downloads.
+
 ## Database overview
 
-This database contains every Form 990, 990-EZ, 990-PF, and 990-T e-file XML record the IRS has released, as of the most recent build (2026-11-04). Within that source, there are no gaps. It includes 1.9 million unique organizations, 13.6 million foundation grants, 1.27 million DAF disbursements, and 44.8 million officer/director records.
+This database contains the Form 990, 990-EZ, 990-PF, and 990-T e-file XML records the IRS had released when we last fetched new files, on 2026-12-01. Files released since then aren't in here yet. Some 2017 and 2018 filings listed in the IRS's index are missing. It includes 2.0 million unique organizations, 14.8 million grant lines from private foundations, 1.5 million DAF disbursements, and 47.4 million officer/director records.
 
 But "every electronic record the IRS released" is not "every nonprofit." Two limits:
 
@@ -26,7 +34,7 @@ But "every electronic record the IRS released" is not "every nonprofit." Two lim
 
 Per-tax-year counts and representativeness flags are at `/api/coverage`.
 
-The JSON API is at `https://data.datadawn.org/990data_public.json`. Append `?sql=QUERY&_shape=objects` to run arbitrary SQL. All data is public domain (IRS e-files).
+The JSON API is at `https://data.datadawn.org/990data_public.json`. Append `?sql=QUERY&_shape=objects` to run arbitrary SQL. The data comes from the IRS: returns e-filed by the organizations that filed them, and the IRS's Business Master File. DataDawn claims no copyright in it. The limits on reuse are at https://datadawn.org/terms#licensing.
 
 > ⚠ **Data note (updated 2026-07-11):** Authoritative-filing selection is live — the pre-written question catalog (`/api/questions.json`) and the REST API now aggregate over canonical (non-superseded) filings. Hand-written SQL over the detail tables (`grants`, `officers`, `schedule_i_grants`, …) still includes superseded (amended-over) filings unless you join `canonical_filings` — see "Amended filings / canonical selection" below. **One residual under active correction:** the 990-PF `contributors` and `investments` tables can carry repeated as-filed entries beyond the amended-filing case; treat sums over those two as upper bounds until this note is updated.
 
@@ -38,7 +46,7 @@ Weekly gzipped SQLite snapshots, listed at https://dumps.datadawn.org/manifest.j
 - Artifacts: `openregs.db.gz`, `990data_public.db.gz`, `lobbying.db.gz`, `aphis.db.gz`, `fara.db.gz`, `open_comments.db.gz`
 - Regenerated weekly after the Saturday build
 - Zero-egress Cloudflare R2 hosting — pull the full set without rate concerns
-- Dated archive at `/YYYY-Www/manifest.json` for reproducibility pinning (4-week rolling)
+- Dated archive at `/weekly/YYYY-Www/manifest.json` for reproducibility pinning (4-week rolling)
 - `schema_version` bumps signal breaking changes (column drops/renames, semantic shifts)
 
 For training-data ingestion, batch research, or any workflow that wants the whole corpus, this is the right entry point. Crawling the faceted SQL UI exhaustively materializes facet buckets in memory and is much more expensive on our end — the bulk dump serves the same purpose at a fraction of the cost.
@@ -53,7 +61,7 @@ https://data.datadawn.org/990data_public.json?sql=SELECT+org_name,ein,tax_year,t
 
 Key parameters:
 - `sql=` — URL-encoded SQL query
-- `_shape=objects` — returns JSON array of objects (recommended)
+- `_shape=objects` — returns a JSON object; its `rows` key holds the results as an array of objects (recommended)
 - Named parameters: `sql=...WHERE ein=:ein&ein=237825575`
 - Maximum 1000 rows per query (use LIMIT/OFFSET for pagination)
 
@@ -96,21 +104,21 @@ appears in the IRS e-file data. The amended return is authoritative (it is what
 the e-file corpus (processing year 2017+); for recent years the cause is not established.
 Published as filed.
 
-### bmf (2.0M rows — IRS Exempt Organizations Business Master File as of 2026-10-14; vintage + row counts in `bmf_source_meta`)
+### bmf (2.0M rows — IRS Exempt Organizations Business Master File as of 2026-12-09; vintage + row counts in `bmf_source_meta`)
 IRS Business Master File — reference table of all tax-exempt organizations.
 
 Key columns: `ein` (PK), `name`, `city`, `state`, `subsection` (03=501(c)(3), 04=501(c)(4)), `ntee_cd`, `asset_amt`, `income_amt`
 
-### bmf_former (62K rows)
+### bmf_former (67K rows)
 Organizations present in a PREVIOUS IRS Business Master File and absent from the current one (removal usually means revocation or termination of exempt status). Last-known `name`, `subsection`, `ntee_cd`, `status`, plus `last_seen_asof` (the last file that listed the org) and `dropped_asof` (the first that did not). Join on `ein` when `bmf` has no row.
 
-### returns_ntee_source (597K rows)
+### returns_ntee_source (601K rows)
 Per-EIN provenance of `returns.ntee_code`: `source='bmf'` = equals the current IRS file (as of `source_asof`); `source='prior_bmf_kept'` = the org left the IRS file and its code was KEPT from the earlier file dated `source_asof` rather than blanked. `returns.ntee_code` is blank when the IRS file carries no NTEE code for the EIN or the EIN is not in the file.
 
 ### bmf_source_meta (1 rows)
 Provenance of `bmf`: load time, `as_of_date`, source-file manifest, row count, content hash.
 
-### grants (14.7M rows)
+### grants (14.8M rows)
 Foundation grants from 990-PF filings.
 
 Key columns: `id` (PK), `object_id`, `ein` (**this is the FUNDER EIN, not the recipient**), `recipient_name`, `recipient_city`, `recipient_state`, `amount`, `purpose`, `grant_type` (paid/future/exp_responsibility)
@@ -122,12 +130,12 @@ DAF (Donor-Advised Fund) disbursements from 19 major sponsors (Fidelity Charitab
 
 Key columns: `id` (PK), `funder_ein`, `funder_name`, `recipient_name`, `recipient_ein`, `amount`, `purpose`, `tax_year`
 
-### schedule_i_990 (7.5M rows)
+### schedule_i_990 (7.6M rows)
 Public charity grants — Schedule I from 990/990-EZ filers.
 
 Key columns: `id` (PK), `object_id`, `ein` (funder), `recipient_name`, `recipient_ein`, `cash_grant_amt`, `purpose`
 
-### officers (47.0M rows)
+### officers (47.4M rows)
 Officers, directors, trustees, and key employees.
 
 Key columns: `object_id`, `ein`, `person_name`, `title`, `reportable_comp_filing_org` (W-2 from filing org, ALL forms), `reportable_comp_related_org` (Form 990 ONLY — W-2 from related orgs), `other_compensation` (Form 990 ONLY — IRS "other comp" lump), `benefits` (990-EZ + 990-PF ONLY), `expense_account` (990-EZ + 990-PF ONLY). The legacy `compensation` column is being deprecated — use `reportable_comp_filing_org`. See `officer_total_comp` view for cross-form total.
@@ -150,14 +158,16 @@ Form 990 Part IV checklist — the 53 "must the filer complete Schedule X" yes/n
 
 ## Other Tables
 
-- `capital_gains` (18.7M) — 990PF investment gains/losses
-- `related_orgs` (9.8M) — Related organizations (Schedule R)
-- `investments` (5.4M) — 990PF investment holdings
-- `program_activities` (410K) — Program service descriptions
-- `program_investments` (232K) — Program-related investments: Form 990-PF
-- `contributors` (549K) — Substantial contributors (Schedule B, 990-PF filers only)
+- `capital_gains` (26.6M) — 990PF investment gains/losses
+- `related_orgs` (9.9M) — Related organizations (Schedule R)
+- `investments` (5.5M) — 990PF investment holdings
+- `program_activities` (413K) — Program service descriptions
+- `program_investments` (254K) — Program-related investments: Form 990-PF
+- `contributors` (556K) — Substantial contributors (Schedule B, 990-PF filers only)
 - `contractors` (1.1M) — Five highest-paid independent contractors, parsed from **Form 990 and 990-PF** filings (990 Part VII Sec B; PF Part VIII). An empty result means none reported above the $100K threshold.
 - `top_employees` (58K) — Highest-compensated employees (non-officers). This table covers Form 990-PF. Form-990 highest-compensated employees are not duplicated here — they appear in the `officers` table flagged `is_highest_compensated_employee`.
+- `grant_recipient_links` (420K) — Which organization a foundation grant most likely went to. Private-foundation filings give a recipient's name and place but no EIN. Each row is one name, city and state as filed, with the organization we worked out it likely means and why: only_one_in_city is 1 when it is the only organization on the IRS list with that name in that city, allowing for small differences such as Inc. or an abbreviation; funders_agreeing of funders_naming is how many of the other funders that named the same recipient, and did give an EIN, gave this one; funders_left_out lists the foundations not counted there because they filed a grant to it themselves (EIN:1 gave this one, EIN:0 another). Join it to paid rows of grants on recipient_name, recipient_state and recipient_city. These are worked out, not filed: check the filing before citing one. grants and total_amount count the paid grants filed with that name, city and state, leaving out replaced filings and the few repeated payments that a filing's own total leaves out. link_group says what the exact name finds on the IRS list: 2, one organization, but not in the filed state; 3, several, one of them in the filed state; 5, no single one. A name has no row when we could not settle it, or when the exact name alone settles it: only one organization on the list has it and it is in the filed state, or several there have it and only one is in the filed city. The grant's page links to those directly.
+- `source_data_corrections` (9) — Amounts DataDawn shows blank instead of as filed. A few filings report an amount that can't be right next to the rest of the same filing, such as a $10 trillion benefits figure from an organization with $1,148 in revenue. This table keeps each one exactly as filed, with its filing, table and column, and the date it was set aside.
 
 ## Full-Text Search
 
