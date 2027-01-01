@@ -1,6 +1,6 @@
 # 990database
 
-A comprehensive database of IRS Form 990 nonprofit filings: financial returns, foundation grants, officer compensation, DAF disbursements, investments, and more. Over 5.2 million filings covering 1.9 million organizations, extracted from the IRS bulk XML e-file archives. All from official government sources. All public domain.
+A comprehensive database of IRS Form 990 nonprofit filings: financial returns, foundation grants, officer compensation, DAF disbursements, investments, and more. Millions of filings from more than 900,000 organizations, extracted from the IRS bulk XML e-file archives, beside the IRS's own list of tax-exempt organizations. All from official government sources. All public domain.
 
 Built by a human, [Claude](https://www.anthropic.com/claude) (Anthropic), and DJ Crabdaddy ([Claude Code](https://docs.anthropic.com/en/docs/claude-code)) 🦀
 
